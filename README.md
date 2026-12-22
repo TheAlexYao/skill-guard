@@ -9,3 +9,4 @@ The shims route direct skills commands and common npx, npm exec, bunx and bun x 
 This is a static check for known indicators and suspicious patterns, not a sandbox. Manual copies, IDE installers, other package runners, direct executable paths, shell aliases and processes using another PATH can bypass it. Never run a skill's own setup instructions before review. To uninstall remove only generated shims bearing the skill-guard v1 header. This leaves installed skills intact.
 
 Run `python3 -m unittest` for the offline tests.
+Use --digest with the SHA-256 printed by check to require the same download on add or update.

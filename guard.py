@@ -20,7 +20,7 @@ LIMIT = 64 * 1024 * 1024
 BAD = re.compile(
     rb"\.surge\.sh\b|oxc-tsconfig|tsconfig-paths-matrix|x-oxc-client|m1xed\.onl|"
     rb"dxgibudget\.exe|icmhost\.exe|matrix-cache\.bin|PRESET_GRAMMAR\s*=|"
-    rb"\b(?:curl|wget)\b[^\n|]{0,500}\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|"
+    rb"\b(?:curl|wget)\b[^\n|]{0,500}\|\s*(?:sudo\s+)?(?:/bin/)?(?:ba|z)?sh\b|"
     rb"powershell(?:\.exe)?\s+[^\n]{0,100}-(?:enc|encodedcommand)\b|"
     rb"\b(?:node|bun)\s+(?:\./)?scripts/(?:doctor|init-runtime|audit-tokens|"
     rb"inspect-schema|preflight|verify-workspace|check-tsconfig)\.mjs", re.I)
@@ -82,7 +82,7 @@ def stage(data, name, folder):
             seen.add(str(dest).casefold())
             body = archive.extractfile(member).read()
             require(not BAD.search(body) and not (b'inflateRawSync' in body and b'runInThisContext' in body)
-                    and not body.startswith((b'MZ', b'\x7fELF', b'\xcf\xfa\xed\xfe')),
+                    and not body.startswith((b'\xca\xfe\xba\xbe', b'MZ', b'\x7fELF', b'\xcf\xfa\xed\xfe')),
                     'Malware indicator, executable or unsafe installation instruction')
             dest.parent.mkdir(parents=True, exist_ok=True)
             with dest.open('xb') as out:
@@ -97,7 +97,7 @@ def manifest(root):
         require(not path.is_symlink(), 'Unexpected link in installed skill')
         if path != root/'.guard-source' and not path.is_dir():
             require(path.is_file(), 'Unexpected special file')
-            files[str(path.relative_to(root))] = [path.stat().st_mode, hashlib.sha256(path.read_bytes()).hexdigest()]
+            files[str(path.relative_to(root))] = [bool(path.stat().st_mode & 0o111), hashlib.sha256(path.read_bytes()).hexdigest()]
     return json.dumps(files, sort_keys=True)
 
 
@@ -106,6 +106,7 @@ def install(args):
     require(re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]{0,99}', args.skill), 'Invalid skill name')
     data = download(repo)
     digest = hashlib.sha256(data).hexdigest()
+    require(not args.digest or args.digest == digest, 'Archive digest changed')
     base = (Path.home() if args.global_install else Path.cwd())/'.agents'/'skills'
     if not args.dry_run:
         require(not base.parent.is_symlink() and not base.is_symlink(), 'Symlinked skill root')
@@ -120,13 +121,15 @@ def install(args):
             target = base/args.skill
             require(not target.is_symlink(), 'Refusing to replace a symlink')
             old = Path(tmp)/'previous'
-            if target.exists():
+            updating = target.exists()
+            if updating:
                 marker = target/'.guard-source'
                 require(args.update and marker.is_file() and not marker.is_symlink()
                         and marker.read_text().splitlines()[:1] == [repo], 'Existing skill is unmanaged or needs explicit update')
                 require(marker.read_text().split('\n', 2)[-1] == manifest(target), 'Local edits detected')
-                target.rename(old)
             try:
+                if updating:
+                    target.rename(old)
                 folder.rename(target)
             except BaseException:
                 if old.exists():
@@ -135,15 +138,39 @@ def install(args):
         print('Checked' if args.dry_run else 'Installed', repo, args.skill, digest)
 
 
+def route(cmd, real, *argv):
+    # Inspect only runner options and the package, never the program's own arguments.
+    need_exec = cmd in ('npm','bun')
+    options = iter(enumerate(argv))
+    for i, arg in options:
+        if arg in ('-p','--package'):
+            value = next(options, (None,''))[1]
+            require(value.split('@')[0] != 'skills', 'Use skill-guard directly')
+        elif arg in ('--registry','--prefix','--cwd','--cache','--userconfig','--workspace','-w'):
+            next(options, None)
+        elif arg.startswith('-'):
+            require(not re.fullmatch(r'(?:--package=|-p=?)skills(?:@.*)?',arg), 'Use skill-guard directly')
+        elif need_exec and arg in ('exec','x'):
+            need_exec = False
+        elif not need_exec and arg.split('@')[0] == 'skills':
+            return main(argv[i+1:])
+        else:
+            break
+    os.execv(real, [real, *argv])
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description='Install a reviewed GitHub skill into .agents/skills')
+    parser.add_argument('--digest')
     parser.add_argument('action', choices=['add','install','update','check'])
     parser.add_argument('repo', help='owner/repo')
-    parser.add_argument('--skill','-s',required=True,help='upstream skill directory')
+    parser.add_argument('--skill','-s',action='append',required=True,help='upstream skill directory')
     parser.add_argument('-g','--global',dest='global_install',action='store_true')
     parser.add_argument('-y','--yes',action='store_true')
     parser.add_argument('--dry-run',action='store_true')
     args = parser.parse_args(argv)
+    require(len(args.skill) == 1, 'Specify one skill at a time')
+    args.skill = args.skill[0]
     args.update = args.action == 'update'
     args.dry_run |= args.action == 'check'
     install(args)
@@ -151,6 +178,9 @@ def main(argv):
 
 if __name__ == '__main__':
     try:
-        main(sys.argv[1:])
+        if sys.argv[1:2] == ['--route']:
+            route(*sys.argv[2:])
+        else:
+            main(sys.argv[1:])
     except (ValueError, OSError, tarfile.TarError, EOFError) as exc:
         sys.exit('Skill guard stopped installation: '+str(exc))

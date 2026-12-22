@@ -43,6 +43,7 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     guard.main(['update',*argv])
                 self.assertEqual(target.read_text(),'# example')
+            target.chmod(0o644)
             fetch.return_value = archive([('new.txt',b'ok')])
             guard.main(['update',*argv])
             self.assertTrue(target.with_name('new.txt').exists())
@@ -50,3 +51,20 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 guard.main(['update',*argv])
             self.assertEqual(target.read_text(),'mine')
+
+    def test_runners(self):
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ('bun','bunx','npm','npx'):
+                fake = Path(tmp)/name
+                fake.write_text('#!/bin/sh\necho passed "$@"\n')
+                fake.chmod(0o755)
+            env = dict(os.environ, HOME=tmp, PATH=tmp+':/usr/bin:/bin')
+            subprocess.run([sys.executable,'-I','setup.py'],env=env,check=True)
+            env['PATH'] = tmp+'/.local/bin:'+env['PATH']
+            for cmd in ['npx -y skills@latest','bunx skills','npm --yes exec -- skills','bun --bun x skills','skills']:
+                result = subprocess.run((cmd+' add fake/repo -s x').split(),env=env,capture_output=True)
+                self.assertIn(b'Unreviewed source',result.stderr)
+            for cmd in ['npx prettier --check skills','npm exec -- eslint skills','bun run skills','bunx eslint skills']:
+                result = subprocess.check_output(cmd.split(),env=env,text=True)
+                self.assertEqual(result.strip(),'passed '+cmd.split(' ',1)[1])

@@ -1,6 +1,6 @@
 """Create user-local command shims. Never overwrite unrelated binaries."""
 from pathlib import Path
-import os, shlex, shutil, sys
+import os, shlex, shutil, sys, tempfile
 
 dest = Path.home()/'.local/bin'
 dest.mkdir(parents=True,exist_ok=True)
@@ -20,30 +20,16 @@ for cmd in ('skills','skill-guard','npx','bunx','bun','npm'):
         if not real:
             continue
         passthrough = 'exec '+shlex.quote(real)+' "$@"'
-        if cmd in ('bun','npm'):
-            body += 'sub=$1; case "$1" in x|exec) shift ;; *) '+passthrough+' ;; esac\n'
-            passthrough = 'exec '+shlex.quote(real)+' "$sub"'+' "$@"'
-        body += """arg=
-for arg do
+        body += """for arg do
     case "$arg" in
-        skills|skills@*|--package=skills|--package=skills@*) break ;;
-        *) continue ;;
+        skills|skills@*|*=skills|*=skills@*|-pskills|-pskills@*)
+            exec """+run+" --route "+cmd+" "+shlex.quote(real)+""" "$@" ;;
     esac
 done
-case "$arg" in
-    skills|skills@*|--package=skills|--package=skills@*)
-        while [ "$#" -gt 0 ]; do
-            case "$1" in
-                -y|--yes|--bun|--) shift ;;
-                skills|skills@*) shift; exec """+run+""" "$@" ;;
-                *) echo 'Use skill-guard add OWNER/REPO --skill DIR' >&2; exit 2 ;;
-            esac
-        done ;;
-esac
 """+passthrough+'\n'
-    tmp = path.with_name('.'+cmd+'.guard-new')
-    with tmp.open('x') as f:
+    with tempfile.NamedTemporaryFile(mode='w', dir=dest, delete=False) as f:
         f.write(body)
+    tmp = Path(f.name)
     tmp.chmod(0o755)
     tmp.replace(path)
     print(path)
