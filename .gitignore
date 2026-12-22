@@ -1,0 +1,8 @@
+__pycache__/
+.env*
+.dev.vars*
+*.pem
+*.key
+node_modules/
+dist/
+*.tar.gz
