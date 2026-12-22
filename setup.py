@@ -10,7 +10,7 @@ header = '#!/bin/sh\n# skill-guard v1\n'
 for cmd in ('skills','skill-guard','npx','bunx','bun','npm'):
     path = dest/cmd
     if path.is_symlink() or (path.exists() and not path.read_bytes().startswith(header.encode())):
-        print('Leaving existing command alone:',path)
+        print('NOT GUARDED, existing command:',path)
         continue
     body = header
     if cmd in ('skills','skill-guard'):
@@ -22,7 +22,7 @@ for cmd in ('skills','skill-guard','npx','bunx','bun','npm'):
         passthrough = 'exec '+shlex.quote(real)+' "$@"'
         body += """for arg do
     case "$arg" in
-        skills|skills@*|*=skills|*=skills@*|-pskills|-pskills@*)
+        *skills*)
             exec """+run+" --route "+cmd+" "+shlex.quote(real)+""" "$@" ;;
     esac
 done
@@ -32,4 +32,4 @@ done
     tmp = Path(f.name)
     tmp.chmod(0o755)
     tmp.replace(path)
-    print(path)
+    print(path if shutil.which(cmd) == str(path) else 'NOT GUARDED on current PATH: '+str(path))

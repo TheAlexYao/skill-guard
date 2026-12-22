@@ -21,6 +21,7 @@ BAD = re.compile(
     rb"\.surge\.sh\b|oxc-tsconfig|tsconfig-paths-matrix|x-oxc-client|m1xed\.onl|"
     rb"dxgibudget\.exe|icmhost\.exe|matrix-cache\.bin|PRESET_GRAMMAR\s*=|"
     rb"\b(?:curl|wget)\b[^\n|]{0,500}\|\s*(?:sudo\s+)?(?:/bin/)?(?:ba|z)?sh\b|"
+    rb"\b(?:ba|z)?sh\b[^\n]{0,60}[$<]\(\s*(?:curl|wget)\b|"
     rb"powershell(?:\.exe)?\s+[^\n]{0,100}-(?:enc|encodedcommand)\b|"
     rb"\b(?:node|bun)\s+(?:\./)?scripts/(?:doctor|init-runtime|audit-tokens|"
     rb"inspect-schema|preflight|verify-workspace|check-tsconfig)\.mjs", re.I)
@@ -81,8 +82,8 @@ def stage(data, name, folder):
             require(str(dest).casefold() not in seen, 'Duplicate file')
             seen.add(str(dest).casefold())
             body = archive.extractfile(member).read()
-            require(not BAD.search(body) and not (b'inflateRawSync' in body and b'runInThisContext' in body)
-                    and not body.startswith((b'\xca\xfe\xba\xbe', b'MZ', b'\x7fELF', b'\xcf\xfa\xed\xfe')),
+            require(not BAD.search(body.replace(b'\\\n',b'')) and not (b'inflateRawSync' in body and b'runInThisContext' in body)
+                    and not body.startswith((b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf', b'MZ', b'\x7fELF', b'\xcf\xfa\xed\xfe')),
                     'Malware indicator, executable or unsafe installation instruction')
             dest.parent.mkdir(parents=True, exist_ok=True)
             with dest.open('xb') as out:
@@ -106,7 +107,7 @@ def install(args):
     require(re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]{0,99}', args.skill), 'Invalid skill name')
     data = download(repo)
     digest = hashlib.sha256(data).hexdigest()
-    require(not args.digest or args.digest == digest, 'Archive digest changed')
+    require(args.digest is None or args.digest == digest, 'Archive digest changed')
     base = (Path.home() if args.global_install else Path.cwd())/'.agents'/'skills'
     if not args.dry_run:
         require(not base.parent.is_symlink() and not base.is_symlink(), 'Symlinked skill root')
@@ -122,6 +123,7 @@ def install(args):
             require(not target.is_symlink(), 'Refusing to replace a symlink')
             old = Path(tmp)/'previous'
             updating = target.exists()
+            require(updating or not args.update, 'Skill is not installed here')
             if updating:
                 marker = target/'.guard-source'
                 require(args.update and marker.is_file() and not marker.is_symlink()
@@ -146,10 +148,13 @@ def route(cmd, real, *argv):
         if arg in ('-p','--package'):
             value = next(options, (None,''))[1]
             require(value.split('@')[0] != 'skills', 'Use skill-guard directly')
-        elif arg in ('--registry','--prefix','--cwd','--cache','--userconfig','--workspace','-w'):
+        elif arg in ('--registry','--prefix','--cwd','--cache','--userconfig','--workspace','-w','--loglevel','--log-level'):
             next(options, None)
         elif arg.startswith('-'):
-            require(not re.fullmatch(r'(?:--package=|-p=?)skills(?:@.*)?',arg), 'Use skill-guard directly')
+            allowed = ('-y','--yes','--no','--bun','--quiet','--','--silent','--no-install')
+            require(arg in allowed or arg.partition('=')[0] in
+                    ('--registry','--prefix','--cwd','--cache','--userconfig','--workspace','--loglevel','--log-level')
+                    and '=' in arg, 'Use skill-guard directly')
         elif need_exec and arg in ('exec','x'):
             need_exec = False
         elif not need_exec and arg.split('@')[0] == 'skills':
