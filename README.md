@@ -10,3 +10,5 @@ This is a static check for known indicators and suspicious patterns, not a sandb
 
 Run `python3 -m unittest` for the offline tests.
 Use --digest with the SHA-256 printed by check to require the same download on add or update.
+
+MIT licensed. Built by [Alex Yao](https://www.alexyao.me).
