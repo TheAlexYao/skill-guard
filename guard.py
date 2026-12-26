@@ -16,6 +16,7 @@ TRUSTED = {
     "openai/skills", "cloudflare/skills", "mattpocock/skills",
     "supabase/agent-skills", "heygen-com/hyperframes",
     "marginsystems/threejs-game-rendering",
+    "kalil0321/reverse-api-engineer",
 }
 LIMIT = 64 * 1024 * 1024
 BAD = re.compile(
