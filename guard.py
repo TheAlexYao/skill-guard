@@ -15,6 +15,7 @@ TRUSTED = {
     "vercel-labs/agent-skills", "vercel-labs/skills", "anthropics/skills",
     "openai/skills", "cloudflare/skills", "mattpocock/skills",
     "supabase/agent-skills", "heygen-com/hyperframes",
+    "marginsystems/threejs-game-rendering",
 }
 LIMIT = 64 * 1024 * 1024
 BAD = re.compile(
